@@ -1105,7 +1105,25 @@
                                                             HorizontalAlignment="Center"
                                                             Margin="12,0,0,0">
                                                     <ui:ToggleSwitch IsChecked="{Binding IsEnabled, Mode=TwoWay}"
-                                                                     HorizontalAlignment="Center" />
+                                                                     HorizontalAlignment="Center">
+                                                        <!-- Focus outline shaped like the track: WPF-UI's default
+                                                             focus visual is a radius-4 rectangle, which looks wrong
+                                                             around a pill. A Border clamps an oversized CornerRadius
+                                                             to half its height, so this stays a pill at any size. -->
+                                                        <ui:ToggleSwitch.FocusVisualStyle>
+                                                            <Style>
+                                                                <Setter Property="Control.Template">
+                                                                    <Setter.Value>
+                                                                        <ControlTemplate>
+                                                                            <Border Margin="-3" CornerRadius="100" BorderThickness="2"
+                                                                                    BorderBrush="{DynamicResource KeyboardFocusBorderColorBrush}"
+                                                                                    SnapsToDevicePixels="True" />
+                                                                        </ControlTemplate>
+                                                                    </Setter.Value>
+                                                                </Setter>
+                                                            </Style>
+                                                        </ui:ToggleSwitch.FocusVisualStyle>
+                                                    </ui:ToggleSwitch>
                                                     <!-- Duplicate (Photoshop / Figma convention: clones the step and
                                                          inserts the copy directly below the original). Neutral
                                                          appearance — only the trash stays Danger-coloured so the
