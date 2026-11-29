@@ -90,6 +90,179 @@ public class PipelineExecutorTests
             => throw new InvalidOperationException("intentional");
     }
 
+    private sealed class SplittingTask(string id, params string[] parts) : IPipelineTask
+    {
+        public string Id => id;
+        public string DisplayName => id;
+        public PipelineTaskKind Kind => PipelineTaskKind.Both;
+        public Task ExecuteAsync(PipelineContext context, System.Text.Json.Nodes.JsonNode? config, CancellationToken cancellationToken)
+        {
+            context.Bag["payload"] = "composite";
+            context.Bag["shared"] = "base";
+            context.Bag[PipelineBagKeys.SplitParts] = parts
+                .Select(p => (IReadOnlyDictionary<string, object>)new Dictionary<string, object> { ["payload"] = p })
+                .ToList();
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Records the payload it sees, then writes a key that must not leak into the next pass.</summary>
+    private sealed class PayloadRecordingTask(string id, List<string> calls, string? abortOn = null) : IPipelineTask
+    {
+        public string Id => id;
+        public string DisplayName => id;
+        public PipelineTaskKind Kind => PipelineTaskKind.Both;
+        public Task ExecuteAsync(PipelineContext context, System.Text.Json.Nodes.JsonNode? config, CancellationToken cancellationToken)
+        {
+            var leaked = context.Bag.ContainsKey("written") ? "+leak" : "";
+            calls.Add($"{id}:{context.Bag["payload"]}:{context.Bag["shared"]}{leaked}");
+            context.Bag["written"] = true;
+            if (abortOn is not null && Equals(context.Bag["payload"], abortOn)) context.Abort("stop");
+            return Task.CompletedTask;
+        }
+    }
+
+    private static PipelineProfile SplitProfile() => new(
+        Id: "split", DisplayName: "Split", Trigger: "test",
+        Steps: new[] { new PipelineStep("split"), new PipelineStep("save"), new PipelineStep("history") });
+
+    [Fact]
+    public async Task RunAsync_SplitParts_RunsTheRemainingStepsOncePerPart()
+    {
+        var calls = new List<string>();
+        var executor = new PipelineExecutor(
+            new PipelineTaskRegistry(new IPipelineTask[]
+            {
+                new SplittingTask("split", "p1", "p2", "p3"),
+                new PayloadRecordingTask("save", calls),
+                new RecordingTask("history", calls),
+            }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineExecutor>.Instance);
+        var ctx = new PipelineContext(EmptyServices.Instance);
+
+        await executor.RunAsync(SplitProfile(), ctx, CancellationToken.None);
+
+        Assert.Equal(new[]
+        {
+            "save:p1:base", "history",
+            "save:p2:base", "history",
+            "save:p3:base", "history",
+        }, calls);
+        Assert.False(ctx.Bag.ContainsKey(PipelineBagKeys.SplitParts));
+    }
+
+    [Fact]
+    public async Task RunAsync_SplitParts_AbortInOnePartStopsTheRest()
+    {
+        var calls = new List<string>();
+        var executor = new PipelineExecutor(
+            new PipelineTaskRegistry(new IPipelineTask[]
+            {
+                new SplittingTask("split", "p1", "p2", "p3"),
+                new PayloadRecordingTask("save", calls, abortOn: "p2"),
+                new RecordingTask("history", calls),
+            }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineExecutor>.Instance);
+        var ctx = new PipelineContext(EmptyServices.Instance);
+
+        await executor.RunAsync(SplitProfile(), ctx, CancellationToken.None);
+
+        Assert.Equal(new[] { "save:p1:base", "history", "save:p2:base" }, calls);
+        Assert.True(ctx.Aborted);
+    }
+
+    /// <summary>Drops its part (the editor cancelled on one region) when the payload matches.</summary>
+    private sealed class PartSkippingTask(string id, string skipOn) : IPipelineTask
+    {
+        public string Id => id;
+        public string DisplayName => id;
+        public PipelineTaskKind Kind => PipelineTaskKind.Both;
+        public Task ExecuteAsync(PipelineContext context, System.Text.Json.Nodes.JsonNode? config, CancellationToken cancellationToken)
+        {
+            if (Equals(context.Bag["payload"], skipOn)) context.Bag[PipelineBagKeys.SkipSplitPart] = true;
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Asks for a notification the way a task's notifier call does.</summary>
+    private sealed class NotifyingTask(string id, IPipelineNotifier notifier) : IPipelineTask
+    {
+        public string Id => id;
+        public string DisplayName => id;
+        public PipelineTaskKind Kind => PipelineTaskKind.Both;
+        public Task ExecuteAsync(PipelineContext context, System.Text.Json.Nodes.JsonNode? config, CancellationToken cancellationToken)
+        {
+            notifier.ShowFromBag(context);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Collects into split_notices like ToastBuilderService; counts the toasts it would show.</summary>
+    private sealed class FakeNotifier : IPipelineNotifier
+    {
+        public int Shown;
+        public List<(int Notices, int Parts)> Summaries { get; } = new();
+        public void ShowFromBag(PipelineContext context, string? title = null, bool suppressEditorButton = false,
+            long? overrideItemId = null, object? overrideItem = null)
+        {
+            if (context.Bag.TryGetValue(PipelineBagKeys.SplitNotices, out var raw) && raw is List<IReadOnlyDictionary<string, object>> list)
+            {
+                list.Add(new Dictionary<string, object>(context.Bag));
+                return;
+            }
+            Shown++;
+        }
+        public void ShowSplitSummary(IReadOnlyList<IReadOnlyDictionary<string, object>> notices, int partCount)
+            => Summaries.Add((notices.Count, partCount));
+    }
+
+    [Fact]
+    public async Task RunAsync_SplitParts_SkippedPartDropsOnlyThatPart()
+    {
+        var calls = new List<string>();
+        var executor = new PipelineExecutor(
+            new PipelineTaskRegistry(new IPipelineTask[]
+            {
+                new SplittingTask("split", "p1", "p2", "p3"),
+                new PartSkippingTask("editor", skipOn: "p2"),
+                new PayloadRecordingTask("save", calls),
+            }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineExecutor>.Instance);
+        var profile = new PipelineProfile(Id: "split", DisplayName: "Split", Trigger: "test",
+            Steps: new[] { new PipelineStep("split"), new PipelineStep("editor"), new PipelineStep("save") });
+        var ctx = new PipelineContext(EmptyServices.Instance);
+
+        await executor.RunAsync(profile, ctx, CancellationToken.None);
+
+        Assert.Equal(new[] { "save:p1:base", "save:p3:base" }, calls);
+        Assert.False(ctx.Aborted);
+        Assert.False(ctx.Bag.ContainsKey(PipelineBagKeys.SkipSplitPart));
+    }
+
+    [Fact]
+    public async Task RunAsync_SplitParts_NotificationsBecomeOneSummary()
+    {
+        var notifier = new FakeNotifier();
+        var executor = new PipelineExecutor(
+            new PipelineTaskRegistry(new IPipelineTask[]
+            {
+                new SplittingTask("split", "p1", "p2", "p3"),
+                new PartSkippingTask("editor", skipOn: "p3"),
+                new NotifyingTask("save", notifier),
+            }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineExecutor>.Instance,
+            new SingleService(typeof(IPipelineNotifier), notifier));
+        var profile = new PipelineProfile(Id: "split", DisplayName: "Split", Trigger: "test",
+            Steps: new[] { new PipelineStep("split"), new PipelineStep("editor"), new PipelineStep("save") });
+        var ctx = new PipelineContext(EmptyServices.Instance);
+
+        await executor.RunAsync(profile, ctx, CancellationToken.None);
+
+        Assert.Equal(0, notifier.Shown);
+        Assert.Equal(new[] { (2, 2) }, notifier.Summaries);
+        Assert.False(ctx.Bag.ContainsKey(PipelineBagKeys.SplitNotices));
+    }
+
     [Fact]
     public async Task RunAsync_ProfileWithEnabledSteps_RunsThemInOrder()
     {

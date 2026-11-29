@@ -58,6 +58,24 @@ public static class PipelineBagKeys
     /// transparent halo. Type: <c>IReadOnlyList&lt;(int X, int Y, byte[] Png)&gt;</c>.</summary>
     public const string MultiRegionParts = "multi_region_parts";
 
+    /// <summary>Fan-out request: a step that produced several independent results (capture region
+    /// with "export each region separately") puts one complete bag per result here. The executor
+    /// removes the key after that step and runs the remaining steps once per bag, resetting the
+    /// bag to each entry in turn, so Save / History / Upload see one image per pass.
+    /// Type: <c>IReadOnlyList&lt;IReadOnlyDictionary&lt;string, object&gt;&gt;</c>.</summary>
+    public const string SplitParts = "split_parts";
+
+    /// <summary>Set by the executor during a fan-out pass: the shared list where notifications are
+    /// collected instead of shown, so the user gets one summary toast after the last part rather
+    /// than one per part. <see cref="IPipelineNotifier"/> implementations append a snapshot of the
+    /// bag here when the key is present. Type: <c>List&lt;IReadOnlyDictionary&lt;string, object&gt;&gt;</c>.</summary>
+    public const string SplitNotices = "split_notices";
+
+    /// <summary>Set by a step during a fan-out pass to drop the current part only (the editor
+    /// cancelled on one region): the executor skips the part's remaining steps and moves on to the
+    /// next part, where <see cref="PipelineContext.Abort"/> would stop every part. Type: <c>bool</c>.</summary>
+    public const string SkipSplitPart = "skip_split_part";
+
     /// <summary>Colour produced by the color-sampler / color-picker steps. Downstream
     /// <c>arestoys.copy-color-*</c> tasks read this and emit the colour in their respective format
     /// to the clipboard, letting users compose "pick → format" pipelines without per-format

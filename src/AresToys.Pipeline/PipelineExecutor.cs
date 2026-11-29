@@ -22,10 +22,16 @@ public sealed class PipelineExecutor
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public PipelineExecutor(IPipelineTaskRegistry registry, ILogger<PipelineExecutor> logger)
+    /// <summary>Resolves the notifier for the fan-out summary toast when it is needed, not at
+    /// construction: the notifier's own dependencies (editor launcher and so on) must not become
+    /// dependencies of the executor singleton.</summary>
+    private readonly IServiceProvider? _services;
+
+    public PipelineExecutor(IPipelineTaskRegistry registry, ILogger<PipelineExecutor> logger, IServiceProvider? services = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _services = services;
     }
 
     public async Task RunAsync(
@@ -79,13 +85,30 @@ public sealed class PipelineExecutor
 
         _logger.LogInformation("Workflow '{Profile}' starting ({Count} steps)", profile.Id, profile.Steps.Count);
         var totalSw = System.Diagnostics.Stopwatch.StartNew();
+        var ran = await RunStepsAsync(profile, context, 0, cancellationToken).ConfigureAwait(false);
+        totalSw.Stop();
+        _logger.LogInformation("Workflow '{Profile}' done — {Ran} step(s) ran in {Ms} ms",
+            profile.Id, ran, totalSw.ElapsedMilliseconds);
+    }
+
+    /// <summary>Run the profile's steps from <paramref name="startIndex"/> to the end. A step that
+    /// leaves <see cref="PipelineBagKeys.SplitParts"/> in the bag ends this pass: the rest of the
+    /// steps run once per part instead, each on the bag as it was after that step with the part's
+    /// entries laid over it. Returns how many steps ran.</summary>
+    private async Task<int> RunStepsAsync(PipelineProfile profile, PipelineContext context, int startIndex, CancellationToken cancellationToken)
+    {
         var ran = 0;
-        for (var index = 0; index < profile.Steps.Count; index++)
+        for (var index = startIndex; index < profile.Steps.Count; index++)
         {
             if (context.Aborted)
             {
                 _logger.LogInformation("Workflow '{Profile}' aborted at step {Index}: {Why}",
                     profile.Id, index, context.AbortReason ?? "no reason");
+                break;
+            }
+            if (context.Bag.ContainsKey(PipelineBagKeys.SkipSplitPart))
+            {
+                _logger.LogInformation("Workflow '{Profile}': part dropped at step {Index}", profile.Id, index + 1);
                 break;
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -120,7 +143,7 @@ public sealed class PipelineExecutor
                 continue;
             }
 
-            var task = _registry.Resolve(step.TaskId);
+            var task = _registry!.Resolve(step.TaskId);
             if (task is null)
             {
                 _logger.LogWarning("Workflow '{Profile}' step {Index}: task {TaskId} not registered, skipping",
@@ -146,10 +169,66 @@ public sealed class PipelineExecutor
                     profile.Id, index + 1, task.Id, sw.ElapsedMilliseconds);
                 if (step.AbortOnError) context.Abort($"task {task.Id} threw: {ex.Message}");
             }
+
+            if (context.Bag.Remove(PipelineBagKeys.SplitParts, out var partsObject)
+                && partsObject is IReadOnlyList<IReadOnlyDictionary<string, object>> { Count: > 0 } parts
+                && !context.Aborted)
+            {
+                ran += await RunTailPerPartAsync(profile, context, index + 1, parts, cancellationToken).ConfigureAwait(false);
+                break;
+            }
         }
-        totalSw.Stop();
-        _logger.LogInformation("Workflow '{Profile}' done — {Ran} step(s) ran in {Ms} ms",
-            profile.Id, ran, totalSw.ElapsedMilliseconds);
+        return ran;
+    }
+
+    /// <summary>Fan-out: run the steps after <paramref name="tailStart"/> once per part. Every pass
+    /// starts from the same base bag (the one the splitting step left) with the part's entries laid
+    /// over it, so nothing a pass writes (a saved path, an item id) leaks into the next. A step that
+    /// sets <see cref="PipelineBagKeys.SkipSplitPart"/> drops only its own part; an abort (a failing
+    /// step) stops the remaining parts. Notifications asked for during the passes are collected in
+    /// <see cref="PipelineBagKeys.SplitNotices"/> and shown as one summary toast at the end.</summary>
+    private async Task<int> RunTailPerPartAsync(PipelineProfile profile, PipelineContext context, int tailStart,
+        IReadOnlyList<IReadOnlyDictionary<string, object>> parts, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Workflow '{Profile}': running steps {Start}..{End} once for each of {Count} parts",
+            profile.Id, tailStart + 1, profile.Steps.Count, parts.Count);
+        var notices = new List<IReadOnlyDictionary<string, object>>();
+        var baseBag = new Dictionary<string, object>(context.Bag, StringComparer.Ordinal)
+        {
+            [PipelineBagKeys.SplitNotices] = notices,
+        };
+        var ran = 0;
+        var partsRun = 0;
+        try
+        {
+            for (var part = 0; part < parts.Count; part++)
+            {
+                if (context.Aborted) break;
+                cancellationToken.ThrowIfCancellationRequested();
+                context.Bag.Clear();
+                foreach (var kv in baseBag) context.Bag[kv.Key] = kv.Value;
+                foreach (var kv in parts[part]) context.Bag[kv.Key] = kv.Value;
+                _logger.LogDebug("Workflow '{Profile}': part {Part}/{Count}", profile.Id, part + 1, parts.Count);
+                ran += await RunStepsAsync(profile, context, tailStart, cancellationToken).ConfigureAwait(false);
+                if (!context.Bag.Remove(PipelineBagKeys.SkipSplitPart)) partsRun++;
+            }
+        }
+        finally
+        {
+            context.Bag.Remove(PipelineBagKeys.SplitNotices);
+            context.Bag.Remove(PipelineBagKeys.SkipSplitPart);
+            ShowSplitSummary(profile, notices, partsRun);
+        }
+        return ran;
+    }
+
+    private void ShowSplitSummary(PipelineProfile profile, List<IReadOnlyDictionary<string, object>> notices, int partsRun)
+    {
+        if (notices.Count == 0) return;
+        var notifier = _services?.GetService(typeof(IPipelineNotifier)) as IPipelineNotifier;
+        if (notifier is null) return;
+        try { notifier.ShowSplitSummary(notices, partsRun); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Workflow '{Profile}': summary toast failed", profile.Id); }
     }
 
     // ── Repeat task — TaskId hardcoded here so the executor recognises it without needing a
@@ -302,6 +381,10 @@ public sealed class PipelineExecutor
                     try
                     {
                         await bodyTask.ExecuteAsync(context, bodyStep.Config, inner.Token).ConfigureAwait(false);
+                        // Fan-out is not supported inside a Repeat body: the body goes on with the
+                        // composite, and the request must not reach a step after the End Repeat.
+                        if (context.Bag.Remove(PipelineBagKeys.SplitParts))
+                            _logger.LogWarning("Repeat body step {TaskId}: per-part split ignored inside a Repeat block", bodyTask.Id);
                     }
                     catch (OperationCanceledException) when (inner.Token.IsCancellationRequested)
                     {

@@ -26,4 +26,10 @@ public interface IPipelineNotifier
     /// NewItem object for kind-based button routing.</param>
     void ShowFromBag(PipelineContext context, string? title = null, bool suppressEditorButton = false,
         long? overrideItemId = null, object? overrideItem = null);
+
+    /// <summary>Show the one toast that stands for a whole fan-out (see
+    /// <see cref="PipelineBagKeys.SplitNotices"/>): <paramref name="notices"/> holds the bag
+    /// snapshots that <see cref="ShowFromBag"/> collected instead of showing, one per notification
+    /// a part asked for, in order. <paramref name="partCount"/> is how many parts ran.</summary>
+    void ShowSplitSummary(IReadOnlyList<IReadOnlyDictionary<string, object>> notices, int partCount);
 }

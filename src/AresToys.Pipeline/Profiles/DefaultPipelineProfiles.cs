@@ -9,6 +9,7 @@ public static class DefaultPipelineProfiles
     public const string OnClipboardId       = "on-clipboard";
     public const string RegionCaptureId     = "region-capture";
     public const string MultiRegionCaptureId = "multi-region-capture";
+    public const string MultiRegionCaptureSinglyId = "multi-region-capture-singly";
     public const string ActiveWindowCaptureId = "active-window-capture";
     public const string ActiveMonitorCaptureId = "active-monitor-capture";
     public const string WebpageCaptureId       = "webpage-capture";
@@ -120,6 +121,7 @@ public static class DefaultPipelineProfiles
     {
         [RegionCaptureId]         = "Capture",
         [MultiRegionCaptureId]    = "Capture",
+        [MultiRegionCaptureSinglyId] = "Capture",
         [ActiveWindowCaptureId]   = "Capture",
         [ActiveMonitorCaptureId]  = "Capture",
         [WebpageCaptureId]        = "Capture",
@@ -243,6 +245,25 @@ public static class DefaultPipelineProfiles
                 // pointing at the saved file. Terminal task (Inputs=[Text], Outputs=[]) — does
                 // NOT touch bag.item_id / bag.new_item, so the next AddToHistory sees a clean
                 // slot and commits the Image entry as the workflow's primary item.
+                new PipelineStep(AddTextTaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"alsoCopyToWindows\":false,\"showNotification\":false}"), Id: "add-text-path"),
+                new PipelineStep(AddToHistoryTask.TaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"alsoCopyToWindows\":true}"), Id: "add-to-history"),
+                new PipelineStep(UploadTaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"uploader\":\"\"}"), Enabled: false, Id: "upload"),
+                new PipelineStep(UpdateItemUrlTask.TaskId),
+                new PipelineStep(AddTextTaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"alsoCopyToWindows\":true,\"showNotification\":true}"), Enabled: false, Id: "add-text-url")            ],
+            IsBuiltIn: true),
+
+        // Same chain as Capture multiple regions with "export each region separately" on: every
+        // step after the capture runs once per rect, so N rects give N files and N history items.
+        // No default hotkey: an example of the option the user binds if they want it.
+        new PipelineProfile(
+            Id: MultiRegionCaptureSinglyId,
+            DisplayName: "Capture multiple regions singularly",
+            Trigger: "hotkey:multi-region-singly",
+            Steps:
+            [
+                new PipelineStep(CaptureRegionTaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"autoConfirmOnFirstSelection\":false,\"splitRegions\":true}"), Id: "capture-region"),
+                new PipelineStep(OpenEditorBeforeUploadTaskId, Enabled: false, Id: "open-editor"),
+                new PipelineStep(SaveToFileTask.TaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"showNotification\":true}"), Id: "save"),
                 new PipelineStep(AddTextTaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"alsoCopyToWindows\":false,\"showNotification\":false}"), Id: "add-text-path"),
                 new PipelineStep(AddToHistoryTask.TaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"alsoCopyToWindows\":true}"), Id: "add-to-history"),
                 new PipelineStep(UploadTaskId, Config: System.Text.Json.Nodes.JsonNode.Parse("{\"uploader\":\"\"}"), Enabled: false, Id: "upload"),

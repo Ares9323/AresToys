@@ -16,6 +16,8 @@ public static class WorkflowDisplayNameLocalizer
     {
         [DefaultPipelineProfiles.OnClipboardId]            = nameof(Strings.Workflow_OnClipboard),
         [DefaultPipelineProfiles.RegionCaptureId]          = nameof(Strings.Workflow_RegionCapture),
+        [DefaultPipelineProfiles.MultiRegionCaptureId]     = nameof(Strings.Workflow_MultiRegionCapture),
+        [DefaultPipelineProfiles.MultiRegionCaptureSinglyId] = nameof(Strings.Workflow_MultiRegionCaptureSingly),
         [DefaultPipelineProfiles.ActiveWindowCaptureId]    = nameof(Strings.Workflow_ActiveWindowCapture),
         [DefaultPipelineProfiles.ActiveMonitorCaptureId]   = nameof(Strings.Workflow_ActiveMonitorCapture),
         [DefaultPipelineProfiles.WebpageCaptureId]         = nameof(Strings.Workflow_WebpageCapture),

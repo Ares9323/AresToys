@@ -278,6 +278,8 @@
        it once on first run) but the UI resolves the live translation through these keys. -->
   <data name="Workflow_OnClipboard" xml:space="preserve"><value>On clipboard</value></data>
   <data name="Workflow_RegionCapture" xml:space="preserve"><value>Capture region</value></data>
+  <data name="Workflow_MultiRegionCapture" xml:space="preserve"><value>Capture multiple regions</value></data>
+  <data name="Workflow_MultiRegionCaptureSingly" xml:space="preserve"><value>Capture multiple regions singularly</value></data>
   <data name="Workflow_ActiveWindowCapture" xml:space="preserve"><value>Capture active window</value></data>
   <data name="Workflow_ActiveMonitorCapture" xml:space="preserve"><value>Capture active monitor</value></data>
   <data name="Workflow_WebpageCapture" xml:space="preserve"><value>Capture webpage</value></data>
@@ -444,6 +446,9 @@
   <data name="Toast_CopyPathToClipboard" xml:space="preserve"><value>Copy path to clipboard</value></data>
   <data name="Toast_OpenInEditor" xml:space="preserve"><value>Open in editor</value></data>
   <data name="Toast_ShowInFolder" xml:space="preserve"><value>Show in folder</value></data>
+  <data name="Toast_CopyUrls" xml:space="preserve"><value>Copy URLs</value></data>
+  <data name="Toast_Body_SplitSaved" xml:space="preserve"><value>{0} images saved</value></data>
+  <data name="Toast_Body_SplitDone" xml:space="preserve"><value>{0} regions done</value></data>
   <data name="Toast_CopyText" xml:space="preserve"><value>Copy text</value></data>
   <data name="Toast_EditText" xml:space="preserve"><value>Edit (system editor)</value></data>
   <data name="Toast_Body_Done" xml:space="preserve"><value>Done.</value></data>
@@ -1201,6 +1206,7 @@ Its items will be moved to 'Clipboard'. Pinned items keep their pin.</value></da
   <data name="WorkflowActionParam_arestoys_apply_image_effects_preset_preset_name" xml:space="preserve"><value>Preset</value></data>
   <data name="WorkflowActionParam_arestoys_capture_region_autoConfirmOnFirstSelection" xml:space="preserve"><value>Auto-confirm on first selection (skip multi-region)</value></data>
   <data name="WorkflowActionParam_arestoys_capture_region_useLastRegion" xml:space="preserve"><value>Use last selected region (skip the overlay)</value></data>
+  <data name="WorkflowActionParam_arestoys_capture_region_splitRegions" xml:space="preserve"><value>Export each region separately (multi-region)</value></data>
 
   <!-- Catalog category headers actually emitted by descriptors. -->
   <data name="WorkflowActionCategory_I_O" xml:space="preserve"><value>I/O</value></data>

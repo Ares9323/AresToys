@@ -265,6 +265,8 @@
 
   <data name="Workflow_OnClipboard" xml:space="preserve"><value>Negli appunti</value></data>
   <data name="Workflow_RegionCapture" xml:space="preserve"><value>Cattura regione</value></data>
+  <data name="Workflow_MultiRegionCapture" xml:space="preserve"><value>Cattura più regioni</value></data>
+  <data name="Workflow_MultiRegionCaptureSingly" xml:space="preserve"><value>Cattura più regioni separatamente</value></data>
   <data name="Workflow_ActiveWindowCapture" xml:space="preserve"><value>Cattura finestra attiva</value></data>
   <data name="Workflow_ActiveMonitorCapture" xml:space="preserve"><value>Cattura monitor attivo</value></data>
   <data name="Workflow_WebpageCapture" xml:space="preserve"><value>Cattura pagina web</value></data>
@@ -429,6 +431,9 @@
   <data name="Toast_CopyPathToClipboard" xml:space="preserve"><value>Copia path negli appunti</value></data>
   <data name="Toast_OpenInEditor" xml:space="preserve"><value>Apri nell'editor</value></data>
   <data name="Toast_ShowInFolder" xml:space="preserve"><value>Mostra in cartella</value></data>
+  <data name="Toast_CopyUrls" xml:space="preserve"><value>Copia URL</value></data>
+  <data name="Toast_Body_SplitSaved" xml:space="preserve"><value>{0} immagini salvate</value></data>
+  <data name="Toast_Body_SplitDone" xml:space="preserve"><value>{0} regioni completate</value></data>
   <data name="Toast_CopyText" xml:space="preserve"><value>Copia testo</value></data>
   <data name="Toast_EditText" xml:space="preserve"><value>Modifica (editor di sistema)</value></data>
   <data name="Toast_Body_Done" xml:space="preserve"><value>Fatto.</value></data>
@@ -1141,6 +1146,7 @@ I suoi elementi verranno spostati in 'Clipboard'. Gli elementi spillati restano 
   <data name="WorkflowActionParam_arestoys_apply_image_effects_preset_preset_name" xml:space="preserve"><value>Preset</value></data>
   <data name="WorkflowActionParam_arestoys_capture_region_autoConfirmOnFirstSelection" xml:space="preserve"><value>Conferma automatica alla prima selezione (salta multi-regione)</value></data>
   <data name="WorkflowActionParam_arestoys_capture_region_useLastRegion" xml:space="preserve"><value>Usa l'ultima regione selezionata (salta la selezione)</value></data>
+  <data name="WorkflowActionParam_arestoys_capture_region_splitRegions" xml:space="preserve"><value>Esporta ogni regione separatamente (multi-regione)</value></data>
 
   <data name="WorkflowActionCategory_I_O" xml:space="preserve"><value>I/O</value></data>
   <data name="WorkflowActionCategory_Flow" xml:space="preserve"><value>Flusso</value></data>

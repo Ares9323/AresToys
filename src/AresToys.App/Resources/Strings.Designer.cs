@@ -9186,7 +9186,34 @@ namespace AresToys.App.Resources {
                 return ResourceManager.GetString("Toast_ShowInFolder", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Copy URLs.
+        /// </summary>
+        public static string Toast_CopyUrls {
+            get {
+                return ResourceManager.GetString("Toast_CopyUrls", resourceCulture);
+            }
+        }
         
+        /// <summary>
+        ///   Looks up a localized string similar to {0} images saved.
+        /// </summary>
+        public static string Toast_Body_SplitSaved {
+            get {
+                return ResourceManager.GetString("Toast_Body_SplitSaved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} regions done.
+        /// </summary>
+        public static string Toast_Body_SplitDone {
+            get {
+                return ResourceManager.GetString("Toast_Body_SplitDone", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Tracing failed. The vector engine could not process this image; check the log..
         /// </summary>
@@ -11339,6 +11366,24 @@ namespace AresToys.App.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Capture multiple regions.
+        /// </summary>
+        public static string Workflow_MultiRegionCapture {
+            get {
+                return ResourceManager.GetString("Workflow_MultiRegionCapture", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Capture multiple regions singularly.
+        /// </summary>
+        public static string Workflow_MultiRegionCaptureSingly {
+            get {
+                return ResourceManager.GetString("Workflow_MultiRegionCaptureSingly", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Capture active window.
         /// </summary>
         public static string Workflow_ActiveWindowCapture {
@@ -13027,6 +13072,15 @@ namespace AresToys.App.Resources {
         public static string WorkflowActionParam_arestoys_capture_region_useLastRegion {
             get {
                 return ResourceManager.GetString("WorkflowActionParam_arestoys_capture_region_useLastRegion", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Export each region separately (multi-region).
+        /// </summary>
+        public static string WorkflowActionParam_arestoys_capture_region_splitRegions {
+            get {
+                return ResourceManager.GetString("WorkflowActionParam_arestoys_capture_region_splitRegions", resourceCulture);
             }
         }
         

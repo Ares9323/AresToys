@@ -81,6 +81,14 @@ public sealed class OpenEditorBeforeUploadTask : IPipelineTask
         var edited = await _editor.EditAsync(bytes, fullscreen, defaultTool, cancellationToken).ConfigureAwait(false);
         if (edited is null)
         {
+            if (abortOnCancel && context.Bag.ContainsKey(PipelineBagKeys.SplitNotices))
+            {
+                // One region of "export each region separately": cancelling throws away this
+                // region only, the editor then opens on the next one.
+                _logger.LogInformation("OpenEditorBeforeUploadTask: user cancelled one region of a split capture → dropping that region");
+                context.Bag[PipelineBagKeys.SkipSplitPart] = true;
+                return;
+            }
             if (abortOnCancel)
             {
                 // User opted in to "Esc / Cancel from the editor cancels the whole workflow".

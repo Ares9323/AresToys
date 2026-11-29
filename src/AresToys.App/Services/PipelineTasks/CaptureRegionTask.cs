@@ -89,6 +89,10 @@ public sealed class CaptureRegionTask : IPipelineTask
         // multi-region is power-user opt-in, single-shot is the common case.
         var autoConfirm = (bool?)config?["autoConfirmOnFirstSelection"] ?? true;
 
+        // Per-workflow opt-in: with several rects committed, the steps after this one run once per
+        // rect (one file, one history entry, one upload each) instead of once on the composite.
+        var splitRegions = (bool?)config?["splitRegions"] ?? false;
+
         // Per-workflow opt-in: re-capture the last picked region without opening the overlay.
         // Live BitBlt of the same rectangle, so repeated shots of one area (a progress bar, a
         // chart, a game HUD) are a single keypress. Nothing stored yet → normal overlay pick.
@@ -101,7 +105,7 @@ public sealed class CaptureRegionTask : IPipelineTask
                 var captured = await _captureSource.CaptureAsync(last, cancellationToken).ConfigureAwait(false);
                 _logger.LogInformation("Capture region: reusing last region ({X}, {Y}) {W}×{H} px",
                     last.X, last.Y, last.Width, last.Height);
-                await PublishAsync(context, last, captured.PngBytes, multiParts: null, cancellationToken).ConfigureAwait(false);
+                await PublishAsync(context, last, captured.PngBytes, multiParts: null, splitRegions: false, cancellationToken).ConfigureAwait(false);
                 return;
             }
             _logger.LogInformation("Capture region: no last region stored yet; opening the overlay");
@@ -144,50 +148,81 @@ public sealed class CaptureRegionTask : IPipelineTask
         try { await LastCaptureRegion.SaveAsync(_settings, region, cancellationToken).ConfigureAwait(false); }
         catch (Exception ex) { _logger.LogWarning(ex, "Failed to persist last-region bounds"); }
 
-        await PublishAsync(context, region, rawPng, multiParts, cancellationToken).ConfigureAwait(false);
+        await PublishAsync(context, region, rawPng, multiParts, splitRegions, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Encode the captured PNG to the user's output format and fill the bag for the
     /// downstream steps. Shared by the overlay pick and the last-region shortcut.</summary>
     private async Task PublishAsync(PipelineContext context, CaptureRegion region, byte[] rawPng,
-        IReadOnlyList<(int X, int Y, byte[] Png)>? multiParts, CancellationToken cancellationToken)
+        IReadOnlyList<(int X, int Y, byte[] Png)>? multiParts, bool splitRegions, CancellationToken cancellationToken)
     {
-        var (bytes, ext) = await _outputEncoder.EncodeAsync(rawPng, cancellationToken).ConfigureAwait(false);
-
-        context.Bag[PipelineBagKeys.PayloadBytes] = bytes;
-        context.Bag[PipelineBagKeys.FileExtension] = ext;
-        // Stash the on-screen origin in physical pixels so a later pin-to-screen step in the same
-        // workflow can place the pinned window exactly where the capture came from. Without this
-        // the pin step only sees bytes and centres on the active monitor.
-        context.Bag[PipelineBagKeys.CaptureScreenPos] = (region.X, region.Y);
-        // Multi-region commits also publish the per-rect crops so PinToScreenTask can spawn N
-        // independent windows. Save/History/Upload continue to consume PayloadBytes (the
-        // composite) — split behaviour is opt-in per task, not pipeline-wide.
-        if (multiParts is { Count: > 1 })
-        {
-            context.Bag[PipelineBagKeys.MultiRegionParts] = multiParts;
-            _logger.LogInformation("Capture region: committed {Count} rects (publishing parts for downstream split)", multiParts.Count);
-        }
-        _logger.LogInformation("Capture region: stored screen pos ({X}, {Y}) {W}×{H} px in bag",
-            region.X, region.Y, region.Width, region.Height);
         if (!string.IsNullOrEmpty(region.WindowTitle))
         {
             context.Bag[PipelineBagKeys.WindowTitle] = region.WindowTitle;
         }
-        // App under the centre of the region (the overlay is closed by now, so the real window
-        // is on top again). Feeds the %appName file-name token.
-        if (AresToys.Capture.WindowEnumeration.GetProcessNameAt(
-                region.X + region.Width / 2, region.Y + region.Height / 2) is { } appName)
+        var whole = await BuildImageEntriesAsync(rawPng, region.X, region.Y, region.Width, region.Height,
+            region.WindowTitle, cancellationToken).ConfigureAwait(false);
+        foreach (var kv in whole) context.Bag[kv.Key] = kv.Value;
+        _logger.LogInformation("Capture region: stored screen pos ({X}, {Y}) {W}×{H} px in bag",
+            region.X, region.Y, region.Width, region.Height);
+
+        if (multiParts is not { Count: > 1 }) return;
+
+        if (splitRegions)
         {
-            context.Bag[PipelineBagKeys.AppName] = appName;
+            // One complete image per rect: the executor runs the steps after this one once per
+            // entry, so Save / History / Upload each produce N results. MultiRegionParts stays
+            // out of the bag, or a Pin step in the same workflow would pin every part N times.
+            var split = new List<IReadOnlyDictionary<string, object>>(multiParts.Count);
+            foreach (var (x, y, png) in multiParts)
+            {
+                var (w, h) = PngSize(png);
+                split.Add(await BuildImageEntriesAsync(png, x, y, w, h, region.WindowTitle, cancellationToken).ConfigureAwait(false));
+            }
+            context.Bag[PipelineBagKeys.SplitParts] = split;
+            _logger.LogInformation("Capture region: committed {Count} rects, the next steps run once per rect", split.Count);
+            return;
         }
-        var searchTextPrefix = string.IsNullOrEmpty(region.WindowTitle) ? "Region" : region.WindowTitle;
-        context.Bag[PipelineBagKeys.NewItem] = new NewItem(
+
+        // Without the split option Save/History/Upload consume PayloadBytes (the composite); the
+        // per-rect crops are still published so PinToScreenTask can spawn N independent windows.
+        context.Bag[PipelineBagKeys.MultiRegionParts] = multiParts;
+        _logger.LogInformation("Capture region: committed {Count} rects (publishing parts for downstream split)", multiParts.Count);
+    }
+
+    /// <summary>The bag entries describing one captured image: encoded bytes, extension, on-screen
+    /// origin (physical px, so a later pin step lands where the capture came from), the app under
+    /// its centre (for the %appName file-name token) and the history item.</summary>
+    private async Task<Dictionary<string, object>> BuildImageEntriesAsync(byte[] rawPng, int x, int y, int width, int height,
+        string? windowTitle, CancellationToken cancellationToken)
+    {
+        var (bytes, ext) = await _outputEncoder.EncodeAsync(rawPng, cancellationToken).ConfigureAwait(false);
+        var entries = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            [PipelineBagKeys.PayloadBytes] = bytes,
+            [PipelineBagKeys.FileExtension] = ext,
+            [PipelineBagKeys.CaptureScreenPos] = (x, y),
+        };
+        // The overlay is closed by now, so the real window is on top again.
+        if (AresToys.Capture.WindowEnumeration.GetProcessNameAt(x + width / 2, y + height / 2) is { } appName)
+        {
+            entries[PipelineBagKeys.AppName] = appName;
+        }
+        var searchTextPrefix = string.IsNullOrEmpty(windowTitle) ? "Region" : windowTitle;
+        entries[PipelineBagKeys.NewItem] = new NewItem(
             Kind: ItemKind.Image,
             Source: ItemSource.CaptureRegion,
             CreatedAt: DateTimeOffset.UtcNow,
             Payload: bytes,
             PayloadSize: bytes.LongLength,
-            SearchText: $"{searchTextPrefix} {region.Width}×{region.Height}");
+            SearchText: $"{searchTextPrefix} {width}×{height}");
+        return entries;
     }
+
+    /// <summary>Width and height from the PNG's IHDR chunk (big-endian at bytes 16..23).</summary>
+    private static (int Width, int Height) PngSize(byte[] png) =>
+        png.Length >= 24
+            ? (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)),
+               System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)))
+            : (0, 0);
 }

@@ -39,6 +39,18 @@ public sealed class ToastBuilderService : AresToys.Core.Pipeline.IPipelineNotifi
         ArgumentNullException.ThrowIfNull(context);
 
         var effectiveTitle = string.IsNullOrEmpty(title) ? "AresToys" : title;
+
+        // Fan-out pass (one region of "export each region separately"): keep what this toast
+        // would have said and let the executor show one summary after the last part.
+        if (context.Bag.TryGetValue(PipelineBagKeys.SplitNotices, out var rawNotices)
+            && rawNotices is List<IReadOnlyDictionary<string, object>> notices)
+        {
+            var snapshot = new Dictionary<string, object>(context.Bag, StringComparer.Ordinal);
+            snapshot.Remove(PipelineBagKeys.SplitNotices);
+            snapshot[NoticeTitleKey] = effectiveTitle;
+            notices.Add(snapshot);
+            return;
+        }
         // Body resolution: bag.text (set by Upload / Save / QR-read / etc.) wins as the canonical
         // status string. When it's empty (typical for an AddTo* step running on a fresh capture
         // with no prior text-producing step), derive a kind-specific status from bag.new_item —
@@ -76,6 +88,62 @@ public sealed class ToastBuilderService : AresToys.Core.Pipeline.IPipelineNotifi
         var imagePath = ResolveInlineImagePath(context);
 
         _notifier.Show(effectiveTitle, body, onClick: null, imagePath, buttons);
+    }
+
+    private const string NoticeTitleKey = "notice_title";
+
+    /// <summary>One toast for a whole fan-out: how many files were saved (or how many parts ran
+    /// when none was), a click and a button that open the folder, a Copy URLs button when parts
+    /// were uploaded, and the last saved image as preview.</summary>
+    // CA1863: same reason as DeriveBodyFromItem (culture-flipping resx templates, rare toast).
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1863",
+        Justification = "Resx-sourced templates with culture-flip lifecycle; toast fires too rarely to benefit from CompositeFormat caching.")]
+    public void ShowSplitSummary(IReadOnlyList<IReadOnlyDictionary<string, object>> notices, int partCount)
+    {
+        ArgumentNullException.ThrowIfNull(notices);
+        if (notices.Count == 0) return;
+
+        var paths = new List<string>();
+        var urls = new List<string>();
+        string? previewPath = null;
+        foreach (var notice in notices)
+        {
+            if (notice.TryGetValue(PipelineBagKeys.LocalPath, out var rawPath) && rawPath is string path
+                && !string.IsNullOrEmpty(path) && !paths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                paths.Add(path);
+                if (notice.TryGetValue(PipelineBagKeys.NewItem, out var rawItem) && rawItem is NewItem { Kind: ItemKind.Image })
+                    previewPath = path;
+            }
+            if (notice.ContainsKey(PipelineBagKeys.UploaderId)
+                && notice.TryGetValue(PipelineBagKeys.Text, out var rawUrl) && rawUrl is string url
+                && !string.IsNullOrEmpty(url) && !urls.Contains(url, StringComparer.Ordinal))
+            {
+                urls.Add(url);
+            }
+        }
+
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var title = notices[^1].TryGetValue(NoticeTitleKey, out var rawTitle) && rawTitle is string t ? t : "AresToys";
+        var body = paths.Count > 0
+            ? string.Format(culture, Loc("Toast_Body_SplitSaved"), paths.Count)
+            : string.Format(culture, Loc("Toast_Body_SplitDone"), Math.Max(partCount, 1));
+
+        var buttons = new List<ToastButtonChoice>();
+        if (urls.Count > 0)
+        {
+            var joined = string.Join(Environment.NewLine, urls);
+            buttons.Add(new ToastButtonChoice(Loc("Toast_CopyUrls"), () => CopyTextSafe(joined)));
+        }
+        Action? onClick = null;
+        if (paths.Count > 0)
+        {
+            var last = paths[^1];
+            onClick = () => ShowInFolderSafe(last);
+            buttons.Add(new ToastButtonChoice(Loc("Toast_ShowInFolder"), onClick));
+        }
+
+        _notifier.Show(title, body, onClick, previewPath, buttons);
     }
 
     /// <summary>Build a kind-specific status line from <c>bag.new_item</c>. Returns null when
