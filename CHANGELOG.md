@@ -3,6 +3,22 @@
 All notable changes to AresToys. Format loosely follows [Keep a Changelog](https://keepachangelog.com/),
 versions follow [SemVer](https://semver.org/).
 
+## [0.2.8] — 2026-11-29
+
+### Capture
+- Multi-region capture can export each region on its own: turn on "Export
+  each region separately" on the Capture region step, or use the new
+  "Capture multiple regions singularly" workflow. Every region gets its own
+  file and History entry, and one notification at the end sums them up
+  ("5 images saved"), with Show in folder and Copy URLs. If the workflow
+  opens the editor, Esc drops only that region and moves on to the next.
+- Shift+drag inside a region already drawn starts a new region instead of
+  moving it.
+
+### Workflows
+- The focus outline of a step's toggle is now a pill, with the toggle's own
+  rounded shape.
+
 ## [0.2.7] — 2026-11-27
 
 ### Explorer right-click menu
