@@ -271,8 +271,10 @@ public class RegionOverlay
         }
 
         // Click on a committed region: select it AND start a move-drag in one gesture. Walk
-        // top-down so the most-recent rect wins on overlap.
-        for (var i = _regions.Count - 1; i >= 0; i--)
+        // top-down so the most-recent rect wins on overlap. Shift held skips this: the drag
+        // starts a new marquee even inside an existing region.
+        var marqueeOnly = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        for (var i = _regions.Count - 1; i >= 0 && !marqueeOnly; i--)
         {
             if (!_regions[i].Contains(p)) continue;
             // Double-click inside a committed region = confirm all (same as Enter / Apply). The
