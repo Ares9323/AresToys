@@ -3,6 +3,19 @@
 All notable changes to AresToys. Format loosely follows [Keep a Changelog](https://keepachangelog.com/),
 versions follow [SemVer](https://semver.org/).
 
+## [0.2.9] — 2026-12-02
+
+### Explorer right-click menu
+- Save and Open dialogs of other apps (Unreal, browsers, any program) show
+  New+, the AresToys submenu and the entries of other apps moved to the
+  Windows 11 menu again. They had vanished there, because dialogs never load
+  the Windows 11 menu entries.
+
+### Peek
+- Peek works again in an Explorer window opened before the Windows shell
+  restarted, where some tabs could not be read. If a tab still cannot be
+  read, a notice says so once instead of nothing happening.
+
 ## [0.2.8] — 2026-11-29
 
 ### Capture
