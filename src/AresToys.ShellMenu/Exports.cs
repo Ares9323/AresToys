@@ -14,6 +14,11 @@ internal static unsafe class Exports
         [new Guid("46AA68D6-AC05-419F-AB0C-CF53BED3D892")] = VerbSource.AresToysBackground,
         // In Package\NewPlus\AppxManifest.xml, the second package.
         [new Guid("D66809E6-0223-423E-9B30-C06804512E90")] = VerbSource.NewPlus,
+        // The same entries as classic verbs, for menus built outside Explorer (Save and Open dialogs), which never load
+        // a packaged verb. The app registers these in HKCU (ShellMenuDialogTwins); Explorer gets them hidden.
+        [new Guid("BC913A1E-1BA8-4989-951D-4A2CF0450FA1")] = VerbSource.AresToysItems.AsClassic(),
+        [new Guid("BAFCEC90-D3F7-4A58-B11B-6823766D4415")] = VerbSource.AresToysBackground.AsClassic(),
+        [new Guid("F21EEC05-BECD-448C-AFFA-4C381CF4F9A4")] = VerbSource.NewPlus.AsClassic(),
     };
     internal static readonly StrategyBasedComWrappers ComWrappers = new();
 

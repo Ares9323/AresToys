@@ -40,6 +40,7 @@ internal sealed partial class RegistryVerbCommand : IExplorerCommand, IObjectWit
     public int GetTitle(IShellItemArray? items, out nint name)
     {
         name = 0;
+        if (HiddenHere) return HResult.E_FAIL;
         try
         {
             var title = ReadVerbKey(FirstOf(Targets(items)),
@@ -88,8 +89,7 @@ internal sealed partial class RegistryVerbCommand : IExplorerCommand, IObjectWit
     {
         try
         {
-            var targets = Targets(items);
-            commandState = IsVisible(targets) ? ExplorerCommandState.Enabled : ExplorerCommandState.Hidden;
+            commandState = !HiddenHere && IsVisible(Targets(items)) ? ExplorerCommandState.Enabled : ExplorerCommandState.Hidden;
         }
         catch
         {
@@ -201,6 +201,12 @@ internal sealed partial class RegistryVerbCommand : IExplorerCommand, IObjectWit
         if (targets.Count > 0) _lastTargets = targets;
         return targets;
     }
+
+    /// <summary>A classic twin inside Explorer: the packaged entry already shows there, so the twin stays out.</summary>
+    private bool HiddenHere => _subVerb is null && _source.Classic && HostIsExplorer;
+
+    private static readonly bool HostIsExplorer = string.Equals(
+        Path.GetFileName(Environment.ProcessPath), "explorer.exe", StringComparison.OrdinalIgnoreCase);
 
     private static VerbTarget? FirstOf(IReadOnlyList<VerbTarget> targets) => targets.Count > 0 ? targets[0] : null;
 
@@ -359,6 +365,13 @@ internal sealed class VerbSource(bool background, Func<string, string?> keyFor, 
     /// <summary>True for another app's verb: with no Icon value it shows its program's icon.</summary>
     public bool IconFromCommand { get; private init; }
 
+    /// <summary>True for the classic twin of a packaged entry: a plain registry verb (ExplorerCommandHandler) that
+    /// menus outside Explorer load, hidden inside Explorer where the package shows the entry.</summary>
+    public bool Classic { get; private init; }
+
+    /// <summary>This source as the classic twin of its packaged entry.</summary>
+    public VerbSource AsClassic() => new(Background, keyFor, [.. Extras]) { IconFromCommand = IconFromCommand, Classic = true };
+
     /// <summary>The verb key for one item (under HKCU, or with an HKLM\ or HKCU\ prefix, see
     /// <see cref="RegistryPath"/>), or null when the verb does not apply to it.</summary>
     public string? KeyFor(string path) => keyFor(path);
@@ -372,19 +385,20 @@ internal sealed class VerbSource(bool background, Func<string, string?> keyFor, 
         foreach (var id in verbs.GetSubKeyNames())
         {
             using var verb = verbs.OpenSubKey(id);
-            if (Guid.TryParse(verb?.GetValue("Clsid") as string, out var items) && items == clsid)
-            {
-                return new(false, path => VerbKey(id, Directory.Exists(path) ? "Folders" : "Files")) { IconFromCommand = true };
-            }
-
-            if (Guid.TryParse(verb?.GetValue("BgClsid") as string, out var background) && background == clsid)
-            {
-                return new(true, _ => VerbKey(id, "Background")) { IconFromCommand = true };
-            }
+            VerbSource Items() => new(false, path => VerbKey(id, Directory.Exists(path) ? "Folders" : "Files")) { IconFromCommand = true };
+            VerbSource Background() => new(true, _ => VerbKey(id, "Background")) { IconFromCommand = true };
+            if (Names(verb, "Clsid", clsid)) return Items();
+            if (Names(verb, "BgClsid", clsid)) return Background();
+            // The classic twins the app writes for menus outside Explorer (ShellMenuVerbs).
+            if (Names(verb, "ClassicClsid", clsid)) return Items().AsClassic();
+            if (Names(verb, "ClassicBgClsid", clsid)) return Background().AsClassic();
         }
 
         return null;
     }
+
+    private static bool Names(RegistryKey? verb, string value, Guid clsid) =>
+        Guid.TryParse(verb?.GetValue(value) as string, out var named) && named == clsid;
 
     /// <summary>The verb key a package mirrors for one item kind, read when the menu opens; null hides the entry. The
     /// path names the original key in its own hive, never HKCR: AresToys hides an HKLM original behind an HKCU key of

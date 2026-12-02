@@ -67,6 +67,17 @@ public static class ShellMenuPackage
         }
     }
 
+    // The classic twins of the packaged entries, for Save and Open dialogs (ShellMenuDialogTwins); the CLSIDs are the
+    // classic ones in Exports.cs of AresToys.ShellMenu. Resize and Upload sit inside the cascade, as in the new menu.
+    private static readonly Guid ItemsTwin = new("BC913A1E-1BA8-4989-951D-4A2CF0450FA1");
+    private static readonly ShellMenuDialogTwins.Twin[] DialogTwins =
+    [
+        new(@"*\shell\AresToys.Menu", ItemsTwin),
+        new(@"Directory\shell\AresToys.Menu", ItemsTwin),
+        new(@"Directory\Background\shell\AresToys.Menu", new("BAFCEC90-D3F7-4A58-B11B-6823766D4415")),
+        new(@"Directory\Background\shell\AresToysNewPlus", new("F21EEC05-BECD-448C-AFFA-4C381CF4F9A4")),
+    ];
+
     private static readonly object Gate = new();
     private static bool? _registered;
 
@@ -207,7 +218,13 @@ public static class ShellMenuPackage
         catch { return; }
         SetClassicVerbsHidden(hide);
         ShellMenuVerbs.SyncHidden(hide);
+        SyncDialogTwins(hide);
     }
+
+    // What the packages show in Explorer, the twins show in the menus they never reach: AresToys' own entries and the
+    // other apps' verbs it moved. One pass for both, as they share the DLL copy.
+    private static void SyncDialogTwins(bool hide) =>
+        ShellMenuDialogTwins.Sync(hide, [.. DialogTwins, .. ShellMenuVerbs.DialogTwins(hide)]);
 
     private static void SetClassicVerbsHidden(bool hide)
     {
@@ -303,6 +320,7 @@ public static class ShellMenuPackage
 
             SetClassicVerbsHidden(false);
             ShellMenuVerbs.SyncHidden(false);
+            SyncDialogTwins(false);
             SetRegisteredLocation(null);
             WriteLog(null);
             return 0;

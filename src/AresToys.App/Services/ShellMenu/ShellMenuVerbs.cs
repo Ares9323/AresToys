@@ -190,6 +190,7 @@ public static partial class ShellMenuVerbs
                 key.SetValue("Title", verb.Title);
                 key.SetValue("Clsid", clsid.ToString("B").ToUpperInvariant());
                 key.SetValue("BgClsid", background.ToString("B").ToUpperInvariant());
+                SetClassicClsids(key, verb.Name);
                 foreach (var (kind, path) in new[] { ("Files", verb.Files), ("Folders", verb.Folders), ("Background", verb.Background) })
                 {
                     if (path is null) key.DeleteValue(kind, throwOnMissingValue: false);
@@ -214,7 +215,14 @@ public static partial class ShellMenuVerbs
         {
             foreach (var id in verbs?.GetSubKeyNames() ?? [])
             {
-                if (!registeredIds.Contains(id)) verbs!.DeleteSubKeyTree(id, throwOnMissingSubKey: false);
+                if (registeredIds.Contains(id)) continue;
+                // Its dialog twins go with it: with no record nothing would remove them later.
+                using (var verb = verbs!.OpenSubKey(id))
+                {
+                    if (verb is not null) ShellMenuDialogTwins.Remove([.. TwinsOf(verb).Select(t => t.Twin)]);
+                }
+
+                verbs!.DeleteSubKeyTree(id, throwOnMissingSubKey: false);
             }
         }
 
@@ -276,6 +284,60 @@ public static partial class ShellMenuVerbs
         {
             if (!hidden.ContainsKey(path)) Hide(path);
         }
+    }
+
+    /// <summary>The dialog twins of the verbs with a package (<see cref="ShellMenuDialogTwins"/>): one per original
+    /// key, wanted only while <paramref name="packagesRegistered"/> and AresToys hides that original (a visible
+    /// original already shows in the dialogs). Call after <see cref="SyncHidden"/>.</summary>
+    public static IReadOnlyList<ShellMenuDialogTwins.Twin> DialogTwins(bool packagesRegistered)
+    {
+        var twins = new List<ShellMenuDialogTwins.Twin>();
+        try
+        {
+            var hidden = HiddenOriginals();
+            using var verbs = Registry.CurrentUser.OpenSubKey(VerbsKey, writable: true);
+            foreach (var id in verbs?.GetSubKeyNames() ?? [])
+            {
+                using var verb = verbs!.OpenSubKey(id, writable: true);
+                if (verb is null) continue;
+                // Records made before the twins existed get their CLSIDs here.
+                if (verb.GetValue("Name") is string name && verb.GetValue("ClassicBgClsid") is null) SetClassicClsids(verb, name);
+                foreach (var (original, twin) in TwinsOf(verb))
+                {
+                    twins.Add(twin with { Wanted = packagesRegistered && hidden.ContainsKey(original) });
+                }
+            }
+        }
+        catch { /* best effort: the twins already written stay */ }
+
+        return twins;
+    }
+
+    // One twin per original key of a Verbs record: its path under Software\Classes of its hive, and the classic CLSID
+    // of its kind (the Files and Folders keys share one, as the package's items entry does).
+    private static List<(string Original, ShellMenuDialogTwins.Twin Twin)> TwinsOf(RegistryKey verb)
+    {
+        var twins = new List<(string, ShellMenuDialogTwins.Twin)>();
+        foreach (var kind in Kinds)
+        {
+            if (verb.GetValue(kind) is not string path || ClassesRelative(path) is not { } relative) continue;
+            var value = kind == "Background" ? "ClassicBgClsid" : "ClassicClsid";
+            if (!Guid.TryParse(verb.GetValue(value) as string, out var clsid)) continue;
+            twins.Add((path, new(relative, clsid)));
+        }
+
+        return twins;
+    }
+
+    private static string? ClassesRelative(string path) =>
+        Strip(path, UserPrefix) is { } user ? Strip(user, ClassesUser + @"\")
+        : Strip(path, MachinePrefix) is { } machine ? Strip(machine, ClassesMachine + @"\")
+        : null;
+
+    private static void SetClassicClsids(RegistryKey key, string name)
+    {
+        key.SetValue("ClassicClsid", ClsidOf("classic-items", name).ToString("B").ToUpperInvariant());
+        key.SetValue("ClassicBgClsid", ClsidOf("classic-background", name).ToString("B").ToUpperInvariant());
     }
 
     private static string IdOf(string name) =>
