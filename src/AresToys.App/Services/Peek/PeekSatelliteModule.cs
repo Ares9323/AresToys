@@ -27,6 +27,10 @@ public sealed class PeekSatelliteModule : ISatelliteModule
     public const string ShowRequest = "peek.show";
     public const string HideRequest = "peek.hide";
 
+    /// <summary>The <c>reason</c> of a <c>peek.show</c> answer when the active Explorer tab cannot be read at all
+    /// (<see cref="ExplorerWindows.IsActiveTabUnreadable"/>).</summary>
+    public const string UnreadableTabReason = "unreadable-tab";
+
     /// <summary>Sent to the main app, which owns the editor: {path} of the image to open in it.</summary>
     public const string EditRequest = "peek.edit";
 
@@ -112,7 +116,12 @@ public sealed class PeekSatelliteModule : ISatelliteModule
 
         var logger = _logger;
         var file = await RunStaAsync(() => ReadSelectedFile(root, logger)).ConfigureAwait(false);
-        if (file is null) return Answer(false);
+        if (file is null)
+        {
+            // A tab that neither Shell.Application lists nor UI Automation reads: the main app tells the user why.
+            var unreadable = await RunStaAsync(() => ExplorerWindows.IsActiveTabUnreadable(root)).ConfigureAwait(false);
+            return unreadable ? SatelliteProtocol.ToElement(new { shown = false, reason = UnreadableTabReason }) : Answer(false);
+        }
 
         // The selected file shows at once; the folder list (navigation) follows when it is read.
         var shown = await ShowAsync(new[] { file }, 0, root).ConfigureAwait(false);

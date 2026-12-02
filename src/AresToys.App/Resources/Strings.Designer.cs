@@ -6485,6 +6485,15 @@ namespace AresToys.App.Resources {
                 return ResourceManager.GetString("Peek_NoWebView", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Explorer did not register this tab, so Peek cannot read what is selected in it. Close and reopen the window to use Peek here..
+        /// </summary>
+        public static string Peek_UnreadableTab {
+            get {
+                return ResourceManager.GetString("Peek_UnreadableTab", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Open in.

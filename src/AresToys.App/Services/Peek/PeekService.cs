@@ -4,6 +4,7 @@ using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using AresToys.App.Native;
+using AresToys.App.Resources;
 using AresToys.App.Services.Satellite;
 
 namespace AresToys.App.Services.Peek;
@@ -26,6 +27,7 @@ public sealed class PeekService
     // One request (show or hide) in flight at a time: a press while one runs is dropped, so a second press never
     // reads the selection the first is still showing and closes it.
     private int _inFlight;
+    private readonly HashSet<IntPtr> _warnedWindows = new();
 
     /// <param name="services">Resolves <see cref="EditorLauncher"/> when the satellite asks for the editor, instead of
     /// taking it as a constructor dependency, like <c>LauncherHostBridge</c> does for the workflow runner.</param>
@@ -162,6 +164,14 @@ public sealed class PeekService
                 return false;
             }
 
+            if (answer.Data is { ValueKind: JsonValueKind.Object } refused
+                && refused.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String
+                && reason.GetString() == PeekSatelliteModule.UnreadableTabReason)
+            {
+                WarnUnreadableTab(root);
+                return false;
+            }
+
             if (answer.Data is not { ValueKind: JsonValueKind.Object } data
                 || !data.TryGetProperty("shown", out var shown) || shown.ValueKind != JsonValueKind.True)
             {
@@ -175,6 +185,25 @@ public sealed class PeekService
         {
             _logger.LogWarning(ex, "Peek: asking the satellite to show the preview failed");
             return false;
+        }
+    }
+
+    // Once per Explorer window: every press in that window would fail the same way until it is reopened.
+    private void WarnUnreadableTab(IntPtr root)
+    {
+        _logger.LogWarning("Peek: the active tab of Explorer window {Root} cannot be read", root);
+        lock (_warnedWindows)
+        {
+            if (!_warnedWindows.Add(root)) return;
+        }
+
+        try
+        {
+            _services.GetRequiredService<IToastNotifier>().Show(Strings.Settings_ModulePeek, Strings.Peek_UnreadableTab);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Peek: showing the unreadable tab notice failed");
         }
     }
 }

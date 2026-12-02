@@ -96,8 +96,10 @@ public sealed class NewPlusFolderShortcut
         return DialogFolder(root);
     }
 
-    // The window's tabs all report its handle: ExplorerWindows tells the active one apart.
-    private static string? ExplorerFolder(IntPtr root) => ExplorerWindows.FindActive(root)?.Path;
+    // The window's tabs all report its handle: ExplorerWindows tells the active one apart. A tab Shell.Application
+    // does not list (after a shell restart) is read through UI Automation instead.
+    private static string? ExplorerFolder(IntPtr root)
+        => ExplorerWindows.FindActive(root)?.Path ?? ExplorerTabAutomation.ReadFolder(root);
 
     // A file dialog has no automation object; its address bar carries the folder in its window text. UI Automation
     // is no way to read it: the dialog (Windows 11 26200) exposes that toolbar as a Pane, not a ToolBar.

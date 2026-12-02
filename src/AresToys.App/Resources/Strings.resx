@@ -689,6 +689,7 @@
   <data name="Peek_Lines" xml:space="preserve"><value>{0} lines</value></data>
   <data name="Peek_Truncated" xml:space="preserve"><value>Showing only the first {0}</value></data>
   <data name="Peek_NoWebView" xml:space="preserve"><value>Install the WebView2 Runtime to preview this file.</value></data>
+  <data name="Peek_UnreadableTab" xml:space="preserve"><value>Explorer did not register this tab, so Peek cannot read what is selected in it. Close and reopen the window to use Peek here.</value></data>
   <data name="Sidebar_Peek" xml:space="preserve"><value>Peek</value></data>
   <data name="Peek_Hint" xml:space="preserve"><value>Select a file in Explorer and press the shortcut below. Esc or the same shortcut closes it. To use another shortcut as well, map the Peek task in Hotkeys &amp; Workflows.</value></data>
   <data name="Peek_Shortcut" xml:space="preserve"><value>Shortcut</value></data>

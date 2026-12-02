@@ -676,6 +676,7 @@
   <data name="Peek_Lines" xml:space="preserve"><value>{0} righe</value></data>
   <data name="Peek_Truncated" xml:space="preserve"><value>Mostrati solo i primi {0}</value></data>
   <data name="Peek_NoWebView" xml:space="preserve"><value>Installa WebView2 Runtime per vedere l'anteprima di questo file.</value></data>
+  <data name="Peek_UnreadableTab" xml:space="preserve"><value>Esplora file non ha registrato questa scheda, quindi Peek non può leggere cosa vi è selezionato. Chiudi e riapri la finestra per usare Peek qui.</value></data>
   <data name="Sidebar_Peek" xml:space="preserve"><value>Peek</value></data>
   <data name="Peek_Hint" xml:space="preserve"><value>Seleziona un file in Esplora risorse e premi la scorciatoia qui sotto. Esc o la stessa scorciatoia lo chiude. Per usare anche un'altra scorciatoia, associa il task Peek in Scorciatoie e workflow.</value></data>
   <data name="Peek_Shortcut" xml:space="preserve"><value>Scorciatoia</value></data>

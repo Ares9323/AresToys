@@ -21,6 +21,8 @@ public static class ExplorerWindows
     private const uint SIGDN_FILESYSPATH = 0x80058000;
     private const int SWC_DESKTOP = 0x8;
     private const int SWFO_NEEDDISPATCH = 1;
+    private const string ExplorerClass = "CabinetWClass";
+    private const string TabClass = "ShellTabWindowClass";
 
     private static readonly Guid SidTopLevelBrowser = new("4C96BE40-915C-11CF-99D3-00AA004AE837");
 
@@ -123,8 +125,9 @@ public static class ExplorerWindows
             }
             catch { /* not a folder view */ }
         }
-        // The tabs of one window all report its handle: with several, the active one is told apart below.
-        if (candidates.Count == 1) return candidates[0];
+        // The tabs of one window all report its handle: with several, the active one is told apart below. One
+        // candidate in a window of several tabs is not proof either: the active tab may be one the list lacks.
+        if (candidates.Count == 1 && TabCount(root) <= 1) return candidates[0];
         foreach (var candidate in candidates)
             if (IsOpenTab(candidate.Window, root)) return candidate;
         return null;
@@ -177,7 +180,9 @@ public static class ExplorerWindows
         try
         {
             if (root == IntPtr.Zero) root = NewPlusExplorer.ForegroundRoot();
-            if (root == IntPtr.Zero || FindView(root) is not { } found) return Array.Empty<string>();
+            if (root == IntPtr.Zero) return Array.Empty<string>();
+            if (FindView(root) is not { } found)
+                return IsExplorer(root) ? ExplorerTabAutomation.ReadSelection(root) : Array.Empty<string>();
 
             var paths = new List<string>();
             dynamic window = found.Window;
@@ -206,7 +211,7 @@ public static class ExplorerWindows
         IShellItemArray? array = null;
         try
         {
-            if (FindView(root) is not { } found) return null;
+            if (FindView(root) is not { } found) return IsExplorer(root) ? ItemsByAutomation(root, selectedPath) : null;
             if (QueryTopLevel(found.Window, typeof(IShellBrowser).GUID) is not IShellBrowser browser) return null;
             if (browser.QueryActiveShellView(out view) != 0 || view is not IFolderView folderView) return null;
 
@@ -268,10 +273,79 @@ public static class ExplorerWindows
         catch { return false; }
     }
 
-    private static IntPtr TopmostTab(IntPtr root)
+    /// <summary>The tab window (ShellTabWindowClass) of the active tab of the Explorer window <paramref name="root"/>,
+    /// or zero.</summary>
+    internal static IntPtr TopmostTab(IntPtr root)
     {
         for (var child = GetWindow(root, GW_CHILD); child != IntPtr.Zero; child = GetWindow(child, GW_HWNDNEXT))
-            if (NewPlusExplorer.ClassOf(child) == "ShellTabWindowClass" && IsWindowVisible(child)) return child;
+            if (NewPlusExplorer.ClassOf(child) == TabClass && IsWindowVisible(child)) return child;
         return IntPtr.Zero;
+    }
+
+    private static int TabCount(IntPtr root)
+    {
+        var count = 0;
+        for (var child = GetWindow(root, GW_CHILD); child != IntPtr.Zero; child = GetWindow(child, GW_HWNDNEXT))
+            if (NewPlusExplorer.ClassOf(child) == TabClass) count++;
+        return count;
+    }
+
+    /// <summary>The first direct child of <paramref name="root"/> of class <paramref name="className"/>, or zero.</summary>
+    internal static IntPtr ChildOfClass(IntPtr root, string className)
+    {
+        for (var child = GetWindow(root, GW_CHILD); child != IntPtr.Zero; child = GetWindow(child, GW_HWNDNEXT))
+            if (NewPlusExplorer.ClassOf(child) == className) return child;
+        return IntPtr.Zero;
+    }
+
+    private static bool IsExplorer(IntPtr root) => NewPlusExplorer.ClassOf(root) == ExplorerClass;
+
+    // GetViewItems for a tab Shell.Application does not list: the files in view order from UI Automation.
+    private static (IReadOnlyList<string> Items, int Index)? ItemsByAutomation(IntPtr root, string selectedPath)
+    {
+        if (ExplorerTabAutomation.ReadItems(root) is not { } items) return null;
+        var index = -1;
+        for (var i = 0; i < items.Count && index < 0; i++)
+            if (string.Equals(items[i], selectedPath, StringComparison.OrdinalIgnoreCase)) index = i;
+        return (items, index);
+    }
+
+    /// <summary>True when <paramref name="root"/> is an Explorer window whose active tab neither
+    /// <c>Shell.Application</c> lists nor UI Automation can read: its selection is out of reach until the window is
+    /// reopened (after a shell restart, run 3090). Run on an STA thread.</summary>
+    public static bool IsActiveTabUnreadable(IntPtr root)
+    {
+        try
+        {
+            if (root == IntPtr.Zero || !IsExplorer(root) || TopmostTab(root) == IntPtr.Zero) return false;
+            if (ActiveTabListed(root)) return false;
+            return ExplorerTabAutomation.ReadFolder(root) is null;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or RuntimeBinderException)
+        {
+            return false;
+        }
+    }
+
+    // Whether Shell.Application has a window for the active tab of root, whatever it shows (This PC included).
+    private static bool ActiveTabListed(IntPtr root)
+    {
+        var shellType = Type.GetTypeFromProgID("Shell.Application");
+        if (shellType is null) return true;
+        dynamic shell = Activator.CreateInstance(shellType)!;
+
+        var count = 0;
+        var open = false;
+        foreach (dynamic window in shell.Windows())
+        {
+            try
+            {
+                if (new IntPtr((long)window.HWND) != root) continue;
+                count++;
+                if (IsOpenTab((object)window, root)) open = true;
+            }
+            catch { /* not a folder view */ }
+        }
+        return open || (count == 1 && TabCount(root) <= 1);
     }
 }
