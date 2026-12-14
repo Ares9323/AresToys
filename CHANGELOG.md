@@ -3,6 +3,18 @@
 All notable changes to AresToys. Format loosely follows [Keep a Changelog](https://keepachangelog.com/),
 versions follow [SemVer](https://semver.org/).
 
+## [0.2.10] — 2026-12-14
+
+### Explorer right-click menu
+- The AresToys submenu and New+ show again in the Windows 11 right-click
+  menu after an update. An update replaced the install folder and dropped
+  the access Windows had given the menu, so the entries vanished; AresToys
+  now restores it at startup, without a UAC prompt.
+
+### Startup
+- "Run AresToys when Windows starts" repairs itself when the program it
+  launches has moved, instead of failing silently at every logon.
+
 ## [0.2.9] — 2026-12-02
 
 ### Explorer right-click menu
