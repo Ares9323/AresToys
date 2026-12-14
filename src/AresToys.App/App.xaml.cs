@@ -681,6 +681,18 @@ public partial class App : Application
                 _host?.Services.GetService<ILogger<App>>()?.LogWarning("Windows 11 menu packages not updated: {Error}", error);
         });
 
+        // The autostart task keeps the exe path it was registered with: after the folder moves it silently fails at
+        // every logon while the Settings toggle still reads on. Re-point it here. Fire and forget, never throws.
+        _ = Task.Run(() =>
+        {
+            var repaired = _host?.Services.GetService<AresToys.App.Services.AutostartService>()?.RepairIfStale();
+            var log = _host?.Services.GetService<ILogger<App>>();
+            if (repaired == true)
+                log?.LogInformation("Autostart task pointed at a missing exe, registered again for this one");
+            else if (repaired == false)
+                log?.LogWarning("Autostart task points at a missing exe and could not be registered again (created elevated?)");
+        });
+
         // Window snapping is opt in: this loads the layouts and starts the drag hooks only when the
         // user turned it on. InitializeAsync logs its own failures and never throws.
         _ = _host.Services.GetRequiredService<AresToys.App.Services.Zones.WindowSnappingService>()

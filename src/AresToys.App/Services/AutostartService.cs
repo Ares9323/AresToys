@@ -61,7 +61,54 @@ public sealed class AutostartService
         TryRemoveLegacyRunKeyEntry();
     }
 
-    // ── Task Scheduler interaction via schtasks.exe ───────────────────────────────────────────
+    /// <summary>Registers the task again for this exe when the one it runs no longer exists (the install or the
+    /// build folder moved), keeping its RunLevel. Null: nothing to repair. True: registered again. False: the task
+    /// is stale but schtasks refused (a task created from an elevated process is denied to a normal one). Never throws.</summary>
+    public bool? RepairIfStale()
+    {
+        try
+        {
+            var xml = QueryTaskXml();
+            if (xml is null) return null;
+            var command = ReadElement(xml, "Command");
+            if (string.IsNullOrWhiteSpace(command)) return null;
+            command = Environment.ExpandEnvironmentVariables(command.Trim().Trim('"'));
+            if (File.Exists(command)) return null;
+            return CreateOrReplaceTask(ReadElement(xml, "RunLevel") == "HighestAvailable");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? QueryTaskXml()
+    {
+        using var p = Process.Start(new ProcessStartInfo("schtasks", $"/Query /TN \"{TaskName}\" /XML")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        });
+        if (p is null) return null;
+        var output = p.StandardOutput.ReadToEnd();
+        p.WaitForExit(3000);
+        return p.HasExited && p.ExitCode == 0 ? output : null;
+    }
+
+    internal static string? ReadElement(string xml, string name)
+    {
+        var open = $"<{name}>";
+        var start = xml.IndexOf(open, StringComparison.Ordinal);
+        if (start < 0) return null;
+        start += open.Length;
+        var end = xml.IndexOf($"</{name}>", start, StringComparison.Ordinal);
+        if (end < 0) return null;
+        return System.Net.WebUtility.HtmlDecode(xml[start..end]);
+    }
+
+    // ── Task Scheduler interaction via schtasks.exe───────────────────────────────────────────
     //
     // We shell out to schtasks instead of P/Invoking the COM TaskScheduler / using a NuGet
     // wrapper because:
@@ -97,7 +144,7 @@ public sealed class AutostartService
         }
     }
 
-    private static void CreateOrReplaceTask(bool elevated)
+    private static bool CreateOrReplaceTask(bool elevated)
     {
         var xml = BuildTaskXml(elevated);
         var tmpDir = Path.GetTempPath();
@@ -115,13 +162,16 @@ public sealed class AutostartService
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             });
-            p?.WaitForExit(5000);
+            if (p is null) return false;
+            p.WaitForExit(5000);
+            return p.HasExited && p.ExitCode == 0;
         }
         catch
         {
             // Surface nothing — the Settings toggle will read back IsEnabled after the call and
             // flip itself off if the task didn't get created. Silent failure is preferable to
             // popping a MessageBox during DI hydration of the Settings VM.
+            return false;
         }
         finally
         {

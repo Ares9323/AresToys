@@ -173,7 +173,8 @@ public static class ShellMenuPackage
     }
 
     /// <summary>At startup: when the packages are registered but the install folder ships a newer version (an
-    /// update changed the manifest), registers again (one UAC prompt). Nothing happens while the option is off,
+    /// update changed the manifest), registers again (one UAC prompt); otherwise puts back the package rights an update
+    /// took off the install folder (no prompt). Nothing happens while the option is off,
     /// below Windows 11 or when the packages are not next to the exe. Never throws.</summary>
     public static async Task<string?> EnsureCurrentAsync()
     {
@@ -185,6 +186,7 @@ public static class ShellMenuPackage
                 if (!IsAvailable || !IsRegistered) return false;
                 // The verb packages load their own copy of the DLL: an update brings a new one.
                 ShellMenuVerbs.RefreshDlls();
+                if (RegisteredHere() && RestoreFolderAccess()) ExplorerContextMenuRegistration.NotifyShell();
                 return !RegisteredHere() || Parts.Any(p => FindPackage(p.Name) is not { } registered
                     || ManifestVersion(MsixPath(p)) is { } shipped && shipped > registered);
             }).ConfigureAwait(false);
@@ -195,6 +197,29 @@ public static class ShellMenuPackage
         {
             return ex.Message;
         }
+    }
+
+    /// <summary>Puts back the rights each registered package of ours needs on its ExternalLocation: an update replaces
+    /// the install folder and they go with it, and the AresToys and New+ entries then vanish (PackageFolderAccess).
+    /// True when a folder changed. Best effort per package.</summary>
+    private static bool RestoreFolderAccess()
+    {
+        var changed = false;
+        foreach (var package in OurPackages(new PackageManager()))
+        {
+            var name = package.Id.Name;
+            var folder = Parts.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) is { } part
+                ? Path.Combine(InstallFolder, part.ExternalSubfolder)
+                : ShellMenuVerbs.IdOfPackage(name) is { } id ? ShellMenuVerbs.ExternalFolder(id) : null;
+            if (folder is null) continue;
+            try
+            {
+                changed |= PackageFolderAccess.Restore(folder, package.Id.FamilyName);
+            }
+            catch { /* this package's entries stay missing; the others are still repaired */ }
+        }
+
+        return changed;
     }
 
     /// <summary>Velopack's uninstall hook: removes the packages (no UAC, the hook must be fast) and the hiding
